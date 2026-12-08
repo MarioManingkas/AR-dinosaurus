@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AR Dinosaur Experience - Web AR Interaktif</title>
+
+  <!-- Stylesheet Utama -->
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- A-Frame Core Framework (v1.3.0) -->
+  <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+
+  <!-- AR.js untuk A-Frame (Marker Tracking) -->
+  <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+
+  <!-- A-Frame Extras (Dukungan animation-mixer untuk animasi 3D GLTF) -->
+  <script src="https://cdn.jsdelivr.net/gh/donmccurdy/aframe-extras@v6.1.1/dist/aframe-extras.min.js"></script>
+
+  <!-- Data Konfigurasi Placeholder Dinosaurus -->
+  <script src="js/dino-data.js"></script>
+
+  <!-- Audio & Synthesizer System -->
+  <script src="js/audio-synth.js"></script>
+
+  <!-- Modul Diorama Habitat 3D, Partikel, & Skala Manusia -->
+  <script src="js/ar-environment.js"></script>
+
+  <!-- Logika Aplikasi AR -->
+  <script src="js/app.js"></script>
+</head>
+<body style="margin: 0; overflow: hidden;">
+
+  <!-- ========================================================================
+       SCREEN AKTIVASI KAMERA & IZIN AKSES
+       ======================================================================== -->
+  <div id="cameraPromptOverlay" class="camera-prompt-overlay">
+    <div class="camera-prompt-card">
+      <div class="camera-icon-circle">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+          <circle cx="12" cy="13" r="4"></circle>
+        </svg>
+      </div>
+      <h2>AR Dinosaur Explorer</h2>
+      <p>Aplikasi ini memerlukan akses ke kamera perangkat Anda untuk memindai marker atau QR code dan memunculkan dinosaurus 3D di dunia nyata.</p>
+
+      <!-- Peringatan jika file:// dideteksi -->
+      <div id="fileProtocolWarning" class="file-protocol-warning">
+        <strong>⚠️ Akses Kamera Memerlukan HTTPS</strong>
+        <span>Browser memblokir kamera jika file HTML dibuka langsung dari komputer (file://).</span>
+        <span>Setelah diunggah ke <b>GitHub Pages</b>, aplikasi ini akan berjalan secara otomatis dengan HTTPS sehingga kamera langsung dapat diakses di HP maupun laptop.</span>
+      </div>
+
+      <button id="btnStartCamera" class="btn-start-camera">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        <span>Nyalakan Kamera & Mulai AR</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       SCENE AR (A-FRAME + AR.JS)
+       ======================================================================== -->
+  <a-scene
+    arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono; trackingMethod: best; sourceWidth: 1280; sourceHeight: 720; displayWidth: 1280; displayHeight: 720; maxDetectionRate: 60;"
+    renderer="logarithmicDepthBuffer: true; colorManagement: true; alpha: true; preserveDrawingBuffer: true;"
+    shadow="type: pcfsoft; enabled: true;"
+    vr-mode-ui="enabled: false"
+  >
+    <!-- Pencahayaan (Lighting) dengan bayangan ringan -->
+    <a-light type="ambient" color="#ffffff" intensity="1.25"></a-light>
+    <a-light
+      type="directional"
+      color="#fff8eb"
+      intensity="1.55"
+      position="1.4 3.8 2.2"
+      light="castShadow: true; shadowMapWidth: 512; shadowMapHeight: 512; shadowCameraNear: 0.2; shadowCameraFar: 10; shadowCameraLeft: -1.6; shadowCameraRight: 1.6; shadowCameraTop: 1.6; shadowCameraBottom: -1.6;"
+    ></a-light>
+
+    <!-- Marker hanya berfungsi sebagai pemicu scan.
+         Model 3D ditampilkan di cameraStage agar selalu terlihat dari depan. -->
+    <a-marker id="marker-trex" data-dino-id="trex" type="pattern" url="assets/qr/pattern-T-rex%20qr-code.patt" emitevents="true" smooth="true"></a-marker>
+    <a-marker id="marker-spinosaurus" data-dino-id="spinosaurus" type="pattern" url="assets/qr/pattern-Spinosaurus%20qr-code.patt" emitevents="true" smooth="true"></a-marker>
+    <a-marker id="marker-velociraptor" data-dino-id="velociraptor" type="pattern" url="assets/qr/pattern-velociraptor%20qr-code.patt" emitevents="true" smooth="true"></a-marker>
+    <a-marker id="marker-brachiosaurus" data-dino-id="brachiosaurus" type="pattern" url="assets/qr/pattern-brachi%20qr-code.patt" emitevents="true" smooth="true"></a-marker>
+    <a-marker id="marker-pterodactyl" data-dino-id="pterodactyl" type="pattern" url="assets/qr/pattern-ptero%20qr-code.patt" emitevents="true" smooth="true"></a-marker>
+
+    <!-- Kamera AR dengan Stage Anchor untuk Tampilan Melayang & Simulasi -->
+    <a-entity camera id="mainCamera">
+      <a-entity id="cameraStage" position="0 -0.35 -1.8" visible="false">
+        <a-entity id="stageTiltPivot" rotation="0 0 0">
+          <a-entity id="stageHabitat" visible="false"></a-entity>
+          <a-entity id="stageParticles" visible="false"></a-entity>
+          <a-entity id="stageModel" class="dino-model-entity" shadow="cast: true; receive: false"></a-entity>
+          <a-entity id="stageOpponent" class="dino-model-entity" visible="false" shadow="cast: true; receive: false"></a-entity>
+          <a-entity id="stageHumanScale" visible="false"></a-entity>
+          <a-entity id="stageImpact" visible="false"></a-entity>
+        </a-entity>
+      </a-entity>
+    </a-entity>
+  </a-scene>
+
+  <!-- ========================================================================
+       AR HUD & KONTROL ANTARMUKA (UI LAYER)
+       ======================================================================== -->
+  <div class="ar-overlay">
+
+    <!-- Header Atas: Brand Badge & Tombol-tombol Navigasi -->
+    <header class="hud-top">
+      <div class="brand-badge">
+        <span class="dot"></span>
+        <span>AR Dino Explorer</span>
+      </div>
+
+      <div class="top-buttons">
+        <!-- Jurnal Penjelajah (0/5 Badge) -->
+        <button id="btnJournal" class="btn-journal-pill" title="Jurnal Penjelajah Dinosaurus">
+          <span>🏆</span>
+          <span id="journalCountText">0/5</span>
+        </button>
+
+        <!-- Tombol Buka Marker & QR Placeholder (Untuk Pengujian & Cetak) -->
+        <button id="btnOpenMarkers" class="btn-icon" title="Daftar Marker & QR Placeholder">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="14" y="14" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+          </svg>
+        </button>
+
+        <!-- TOMBOL SILANG (X): Menghilangkan Objek 3D agar bisa Scan Marker Lain -->
+        <button id="btnCloseDino" class="btn-icon btn-close-dino" title="Tutup Objek 3D & Scan Ulang">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Layer Hotspot Anatomi 2D Proyeksi dari Tulang 3D -->
+    <div id="anatomyHotspotsLayer" class="anatomy-hotspots-layer"></div>
+
+    <!-- Kartu Info Singkat Hotspot Anatomi yang Diklik -->
+    <div id="anatomyTooltipCard" class="anatomy-tooltip-card">
+      <div class="anatomy-tooltip-head">
+        <strong id="anatomyTooltipTitle">Anatomi</strong>
+        <button id="btnCloseAnatomyTooltip" class="mini-close-btn" title="Tutup">✕</button>
+      </div>
+      <p id="anatomyTooltipDetail"></p>
+    </div>
+
+    <!-- Bar Utilitas Cepat Kompak di Sisi Kanan (Hanya Muncul Saat Dino Aktif) -->
+    <aside id="utilityRail" class="utility-rail">
+      <button id="btnAnatomy" class="btn-utility" title="Anatomi Interaktif (Tap-to-Learn)">
+        <span class="util-ico">🦴</span>
+        <span class="util-lbl">Anatomi</span>
+      </button>
+      <button id="btnRealScale" class="btn-utility" title="Skala Asli vs Manusia (1,7 m)">
+        <span class="util-ico">📏</span>
+        <span class="util-lbl">Skala</span>
+      </button>
+      <button id="btnQuiz" class="btn-utility" title="Kuis Observasi 3D">
+        <span class="util-ico">❓</span>
+        <span class="util-lbl">Kuis</span>
+      </button>
+      <button id="btnSnapshot" class="btn-utility" title="Ambil Foto AR">
+        <span class="util-ico">📸</span>
+        <span class="util-lbl">Foto AR</span>
+      </button>
+    </aside>
+
+    <!-- Panel Edukatif & Pemilih Lawan Saat Mode Simulasi Bertarung -->
+    <div id="combatOverlay" class="combat-overlay">
+      <div id="opponentPickerBar" class="opponent-picker-bar">
+        <span class="picker-label">Lawan:</span>
+        <div id="opponentChips" class="opponent-chips"></div>
+      </div>
+
+      <div id="combatInfoPanel" class="combat-info-panel">
+        <div class="combat-info-header">
+          <span id="combatMatchTitle" class="combat-match-title">T-Rex vs Spinosaurus</span>
+          <button id="btnToggleCombatInfo" class="mini-toggle-btn" title="Ringkas/Buka Info">▾</button>
+        </div>
+        <div id="combatInfoBody" class="combat-info-body">
+          <div id="combatCompareGrid" class="combat-compare-grid"></div>
+          <p id="combatActionDesc" class="combat-action-desc"></p>
+          <p id="combatSciNote" class="combat-sci-note"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reticle Scanner Bidik Kamera -->
+    <div id="scannerHud" class="scanner-hud">
+      <div class="reticle-box">
+        <div class="reticle-corner tl"></div>
+        <div class="reticle-corner tr"></div>
+        <div class="reticle-corner bl"></div>
+        <div class="reticle-corner br"></div>
+        <div class="reticle-scanner-line"></div>
+      </div>
+      <div class="scanner-hint">
+        Arahkan kamera ke Marker / QR Code Dinosaurus
+      </div>
+    </div>
+
+    <!-- Kartu Informasi Dinosaurus Aktif (Bottom HUD) -->
+    <section id="dinoCard" class="dino-card">
+      <div class="dino-header">
+        <div class="dino-title-wrap">
+          <div class="dino-badge-row">
+            <span id="dinoDietBadge" class="badge-tag">Karnivora</span>
+            <span id="dinoEraBadge" class="badge-tag era">Kapur Akhir</span>
+            <span id="dinoHabitatBadge" class="badge-tag habitat">Habitat</span>
+          </div>
+          <!-- Nama Dinosaurus -->
+          <h2 id="dinoName" class="dino-name">Tyrannosaurus Rex</h2>
+          <span id="dinoSubtitle" class="dino-subtitle">Raja Kadal Tirani</span>
+        </div>
+      </div>
+
+      <!-- Tombol Aksi Utama: Suara Roar, Simulasi Bertarung, & Sejarah Singkat -->
+      <div class="dino-actions">
+        <!-- TOMBOL SUARA (Roar Audio & Animasi) -->
+        <button id="btnSound" class="btn-action btn-sound">
+          <span class="sound-wave">
+            <span class="sound-bar"></span>
+            <span class="sound-bar"></span>
+            <span class="sound-bar"></span>
+            <span class="sound-bar"></span>
+          </span>
+          <span>Suara Roar</span>
+        </button>
+
+        <!-- TOMBOL SIMULASI BERBURU / BERTARUNG -->
+        <button id="btnCombat" class="btn-action btn-combat">
+          <span>⚔️</span>
+          <span id="btnCombatLabel">Simulasi</span>
+        </button>
+
+        <!-- TOMBOL SEJARAH SINGKAT -->
+        <button id="btnHistory" class="btn-action btn-history">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span>Sejarah</span>
+        </button>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ========================================================================
+       MODAL SEJARAH SINGKAT DINOSAURUS + GARIS WAKTU MESOZOIKUM
+       ======================================================================== -->
+  <div id="modalHistory" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span style="font-size: 1.3rem;">📖</span>
+          <span id="histDinoName">Sejarah Dinosaurus</span>
+        </div>
+        <button class="modal-close-btn" title="Tutup">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p style="font-style: italic; color: #94a3b8;" id="histScientificName">Tyrannosaurus rex</p>
+
+        <!-- Garis Waktu Geologi Mesozoikum (Trias -> Jura -> Kapur) -->
+        <div class="timeline-card">
+          <h4>Garis Waktu Mesozoikum (Trias → Jura → Kapur)</h4>
+          <div id="mesozoicTimeline" class="mesozoic-timeline"></div>
+        </div>
+
+        <!-- Grid Spesifikasi Dinosaurus -->
+        <div class="stat-grid">
+          <div class="stat-box">
+            <span class="stat-label">Zaman</span>
+            <div id="histZaman" class="stat-value">Mesozoikum</div>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Periode Era</span>
+            <div id="histEra" class="stat-value">Kapur Akhir</div>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Perkiraan Muncul</span>
+            <div id="histAppeared" class="stat-value">68 Juta Tahun Lalu</div>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Jenis Makanan</span>
+            <div id="histDiet" class="stat-value">Karnivora</div>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Estimasi Ukuran</span>
+            <div id="histSize" class="stat-value">12 m x 4 m</div>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Perkiraan Bobot</span>
+            <div id="histWeight" class="stat-value">9 Ton</div>
+          </div>
+        </div>
+
+        <div>
+          <h4>Deskripsi Sejarah</h4>
+          <p id="histDescription">Deskripsi sejarah akan dimuat di sini...</p>
+        </div>
+
+        <div>
+          <h4>Alasan Punah</h4>
+          <p id="histExtinction">Informasi kepunahan akan dimuat di sini...</p>
+        </div>
+
+        <div>
+          <h4>Fakta Menarik</h4>
+          <ul id="histFunFacts" style="padding-left: 18px; color: #cbd5e1;"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL KUIS OBSERVASI 3D
+       ======================================================================== -->
+  <div id="modalQuiz" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span style="font-size: 1.3rem;">❓</span>
+          <span id="quizModalTitle">Kuis Observasi 3D</span>
+        </div>
+        <button class="modal-close-btn" title="Tutup">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="quizModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL JURNAL PENJELAJAH (0/5 BADGE)
+       ======================================================================== -->
+  <div id="modalJournal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span style="font-size: 1.3rem;">🏆</span>
+          <span>Jurnal Penjelajah Mesozoikum</span>
+        </div>
+        <button class="modal-close-btn" title="Tutup">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="journalModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL DAFTAR MARKER & QR PLACEHOLDER
+       ======================================================================== -->
+  <div id="modalMarkers" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span style="font-size: 1.3rem;">📋</span>
+          <span>Daftar Marker & QR Placeholder</span>
+        </div>
+        <button class="modal-close-btn" title="Tutup">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <!-- Tombol Link Cetak Marker -->
+        <a href="print-markers.html" target="_blank" class="btn-small btn-primary" style="margin-bottom: 8px; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 6 2 18 2 18 9"></polyline>
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+            <rect x="6" y="14" width="12" height="8"></rect>
+          </svg>
+          <span>Buka Lembar Cetak Marker (Siap Print)</span>
+        </a>
+
+        <p style="font-size: 0.85rem; color: #94a3b8; margin-bottom: 12px;">
+          Arahkan kamera ke salah satu gambar marker di bawah ini, atau klik <strong>Simulasi Scan</strong> untuk mencoba langsung tanpa mencetak:
+        </p>
+        <div id="markersListContainer" class="marker-grid">
+          <!-- Daftar item marker dinosaurus diisi otomatis oleh JavaScript -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       TOAST NOTIFICATION
+       ======================================================================== -->
+  <div id="toastNotice" class="toast-notice">
+    <span class="toast-text">Pemberitahuan AR</span>
+  </div>
+
+</body>
+</html>
